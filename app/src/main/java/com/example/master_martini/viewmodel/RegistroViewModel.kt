@@ -82,8 +82,7 @@ class RegistroViewModel : ViewModel() {
 
     private fun correoValido(correo: String): Boolean {
         return Patterns.EMAIL_ADDRESS.matcher(correo).matches() &&
-                correo.count { it == '@' } == 1 &&
-                correo.endsWith("@gmail.com", ignoreCase = true)
+                correo.count { it == '@' } == 1
     }
 
     private fun claveProgreso(usuarioId: Int?): String =
@@ -173,7 +172,7 @@ class RegistroViewModel : ViewModel() {
             }
 
             !correoValido(correo) -> {
-                onResultado(false, "Ingresa un correo Gmail válido.")
+                onResultado(false, "Ingresa un correo electrónico válido.")
                 return
             }
 

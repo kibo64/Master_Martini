@@ -135,7 +135,7 @@ fun LoginScreen(
                 mensajeError = ""
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Correo Gmail") },
+            label = { Text("Correo electrónico") },
             leadingIcon = {
                 Icon(Icons.Rounded.Mail, contentDescription = null)
             },
@@ -210,10 +210,9 @@ fun LoginScreen(
                 if (
                     !android.util.Patterns.EMAIL_ADDRESS
                         .matcher(email).matches() ||
-                    email.count { it == '@' } != 1 ||
-                    !email.endsWith("@gmail.com", ignoreCase = true)
+                    email.count { it == '@' } != 1
                 ) {
-                    mensajeError = "Ingresa un correo Gmail válido."
+                    mensajeError = "Ingresa un correo electrónico válido."
                 } else if (contrasena.isBlank()) {
                     mensajeError = "Ingresa tu contraseña."
                 } else {

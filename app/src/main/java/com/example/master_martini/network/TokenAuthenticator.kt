@@ -20,7 +20,7 @@ class TokenAuthenticator(
 
     private val refreshApi by lazy {
         Retrofit.Builder()
-            .baseUrl("http://10.0.2.2:8081/")
+            .baseUrl("http://52.54.106.249:8081/")
             .client(refreshClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()

@@ -8,13 +8,13 @@ import retrofit2.converter.gson.GsonConverterFactory
 
 object RetrofitClient {
 
-    private const val AUTH_BASE_URL = "http://10.0.2.2:8081/"
-    private const val ACADEMIA_BASE_URL = "http://10.0.2.2:8082/"
+    private const val AUTH_BASE_URL = "http://52.54.106.249:8081/"
+    private const val ACADEMIA_BASE_URL = "http://52.54.106.249:8082/"
 
     private lateinit var sessionManager: SessionManager
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BASIC
+        level = HttpLoggingInterceptor.Level.BODY
     }
 
     fun initialize(context: Context) {

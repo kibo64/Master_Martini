@@ -206,8 +206,8 @@ fun RegistroScreen(
                 OutlinedTextField(
                     value = uiState.correo,
                     onValueChange = { viewModel.onCorreoChange(it) },
-                    label = { Text("Correo Gmail") },
-                    placeholder = { Text("usuario@gmail.com") },
+                    label = { Text("Correo electrónico") },
+                    placeholder = { Text("correo@ejemplo.com") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     isError = uiState.errorCorreo,

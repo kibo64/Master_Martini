@@ -22,6 +22,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,20 +42,25 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.master_martini.network.RetrofitClient
+import com.example.master_martini.ui.screens.AdminScreen
 import com.example.master_martini.ui.screens.BibliotecaScreen
+import com.example.master_martini.ui.screens.CertificadosScreen
 import com.example.master_martini.ui.screens.FavoritosScreen
 import com.example.master_martini.ui.screens.HomeScreen
 import com.example.master_martini.ui.screens.LoginScreen
 import com.example.master_martini.ui.screens.PerfilScreen
+import com.example.master_martini.ui.screens.ProgresoLocalMartini
 import com.example.master_martini.ui.screens.RecetaDetalleScreen
 import com.example.master_martini.ui.screens.RegistroScreen
 import com.example.master_martini.ui.screens.SplashScreen
 import com.example.master_martini.ui.theme.Master_MartiniTheme
+import com.example.master_martini.viewmodel.AcademiaViewModel
 import com.example.master_martini.viewmodel.RegistroViewModel
-import com.example.master_martini.network.RetrofitClient
 
 class MainActivity : ComponentActivity() {
     private val registroViewModel: RegistroViewModel by viewModels()
+    private val academiaViewModel: AcademiaViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,7 +75,7 @@ class MainActivity : ComponentActivity() {
             )
         )
 
-        registroViewModel.cargarDatosLocales(this)
+        registroViewModel.restaurarSesion(this)
 
         setContent {
             Master_MartiniTheme {
@@ -83,9 +89,33 @@ class MainActivity : ComponentActivity() {
                 val rutaActual = navBackStackEntry?.destination?.route
                 val uiState by registroViewModel.uiState.collectAsState()
 
+                LaunchedEffect(Unit) {
+                    ProgresoLocalMartini.cargarCotizacionesGlobales(context)
+                    academiaViewModel.cargarHome()
+                    academiaViewModel.cargarRecetas()
+                }
+
+                val claveUsuarioLocal = remember(uiState.sesionActiva, uiState.usuarioId, uiState.correo) {
+                    if (!uiState.sesionActiva) null
+                    else uiState.usuarioId?.let { "id_$it" }
+                        ?: uiState.correo.trim().lowercase().takeIf { it.isNotBlank() }
+                }
+
+                LaunchedEffect(claveUsuarioLocal) {
+                    if (claveUsuarioLocal != null) {
+                        ProgresoLocalMartini.cambiarUsuario(context, claveUsuarioLocal)
+                        academiaViewModel.cargarDatosUsuario()
+                    } else {
+                        ProgresoLocalMartini.limpiarSesion()
+                        academiaViewModel.limpiarDatosUsuario()
+                    }
+                }
+
                 val esTopOscuro = mostrarSplash ||
                         rutaActual?.startsWith("biblioteca") == true ||
                         rutaActual == "favoritos" ||
+                        rutaActual == "certificados" ||
+                        rutaActual == "admin" ||
                         rutaActual?.startsWith("receta") == true
 
                 if (!view.isInEditMode) {
@@ -98,14 +128,16 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (mostrarSplash) {
-                    SplashScreen(
-                        onTimeout = { mostrarSplash = false }
-                    )
+                    SplashScreen(onTimeout = { mostrarSplash = false })
                 } else {
                     Scaffold(
                         containerColor = Color(0xFFFAF7F0),
                         bottomBar = {
-                            if (rutaActual != "registro" && rutaActual != "login") {
+                            if (rutaActual != "registro" &&
+                                rutaActual != "login" &&
+                                rutaActual != "certificados" &&
+                                rutaActual != "admin"
+                            ) {
                                 NavigationBar(
                                     containerColor = Color.White,
                                     modifier = Modifier.shadow(16.dp)
@@ -132,7 +164,7 @@ class MainActivity : ComponentActivity() {
                                     NavigationBarItem(
                                         selected = rutaActual?.startsWith("biblioteca") == true,
                                         onClick = {
-                                            navController.navigate("biblioteca/Todas") { launchSingleTop = true }
+                                            navController.navigate("biblioteca/-1") { launchSingleTop = true }
                                         },
                                         icon = { Icon(Icons.Rounded.VideoLibrary, contentDescription = "Biblioteca") },
                                         label = { Text("Biblioteca") },
@@ -170,21 +202,22 @@ class MainActivity : ComponentActivity() {
                             exitTransition = { ExitTransition.None }
                         ) {
                             composable("home") {
-                                val estadoHome by registroViewModel.uiState.collectAsState()
                                 HomeScreen(
-                                    nombreUsuario = if (estadoHome.sesionActiva) {
-                                        estadoHome.nombre.ifBlank { "Emprendedor" }
+                                    nombreUsuario = if (uiState.sesionActiva) {
+                                        uiState.nombre.ifBlank { "Emprendedor" }
                                     } else {
                                         "Emprendedor"
                                     },
-                                    sesionActiva = estadoHome.sesionActiva,
-                                    onRecetaDestacadaClick = { youtubeId ->
-                                        navController.navigate("receta/$youtubeId")
+                                    sesionActiva = uiState.sesionActiva,
+                                    academiaViewModel = academiaViewModel,
+                                    onRecetaClick = { recetaId ->
+                                        navController.navigate("receta/$recetaId")
                                     },
-                                    onBibliotecaClick = { categoria ->
-                                        navController.navigate("biblioteca/$categoria")
+                                    onBibliotecaClick = { categoriaId ->
+                                        navController.navigate("biblioteca/$categoriaId")
                                     },
                                     onFavoritosClick = { navController.navigate("favoritos") },
+                                    onCertificadosClick = { navController.navigate("certificados") },
                                     onRegistroClick = { navController.navigate("registro") },
                                     onPerfilClick = { navController.navigate("perfil") }
                                 )
@@ -228,6 +261,7 @@ class MainActivity : ComponentActivity() {
                             composable("perfil") {
                                 PerfilScreen(
                                     viewModel = registroViewModel,
+                                    academiaViewModel = academiaViewModel,
                                     onVolverClick = {
                                         navController.navigate("home") {
                                             popUpTo("home") { inclusive = false }
@@ -235,17 +269,39 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onIrARegistroClick = { navController.navigate("registro") },
-                                    onIrALoginClick = { navController.navigate("login") }
+                                    onIrALoginClick = { navController.navigate("login") },
+                                    onIrACertificadosClick = { navController.navigate("certificados") },
+                                    onIrAAdminClick = { navController.navigate("admin") }
+                                )
+                            }
+
+                            composable("admin") {
+                                val esAdmin = uiState.rol.trim().uppercase().let { it == "ADMIN" || it == "ADMINISTRADOR" } ||
+                                        uiState.correo.trim().lowercase().startsWith("admin@")
+                                AdminScreen(
+                                    esAdmin = esAdmin,
+                                    nombreAdmin = uiState.nombre,
+                                    onVolverClick = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable("certificados") {
+                                CertificadosScreen(
+                                    nombreUsuarioInicial = uiState.nombre,
+                                    academiaViewModel = academiaViewModel,
+                                    onVolverClick = { navController.popBackStack() }
                                 )
                             }
 
                             composable(
-                                route = "biblioteca/{categoria}",
-                                arguments = listOf(navArgument("categoria") { type = NavType.StringType })
+                                route = "biblioteca/{categoriaId}",
+                                arguments = listOf(navArgument("categoriaId") { type = NavType.LongType })
                             ) { backStackEntry ->
-                                val categoria = backStackEntry.arguments?.getString("categoria") ?: "Todas"
+                                val categoriaId = backStackEntry.arguments?.getLong("categoriaId") ?: -1L
                                 BibliotecaScreen(
-                                    categoriaInicial = categoria,
+                                    categoriaInicialId = categoriaId,
+                                    academiaViewModel = academiaViewModel,
+                                    sesionActiva = uiState.sesionActiva,
                                     onVolverClick = {
                                         navController.navigate("home") {
                                             popUpTo("home") { inclusive = false }
@@ -253,43 +309,43 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onFavoritosClick = { navController.navigate("favoritos") },
-                                    onVideoClick = { video ->
-                                        navController.navigate("receta/${video.youtubeId}")
+                                    onRecetaClick = { recetaId ->
+                                        navController.navigate("receta/$recetaId")
                                     },
-                                    usuarioId = uiState.usuarioId,
                                     onNecesitaSesion = { navController.navigate("login") }
                                 )
                             }
 
                             composable(
-                                route = "receta/{youtubeId}",
-                                arguments = listOf(navArgument("youtubeId") { type = NavType.StringType })
+                                route = "receta/{recetaId}",
+                                arguments = listOf(navArgument("recetaId") { type = NavType.LongType })
                             ) { backStackEntry ->
-                                val youtubeId = backStackEntry.arguments?.getString("youtubeId") ?: ""
+                                val recetaId = backStackEntry.arguments?.getLong("recetaId") ?: -1L
                                 RecetaDetalleScreen(
-                                    youtubeId = youtubeId,
+                                    recetaId = recetaId,
+                                    academiaViewModel = academiaViewModel,
+                                    sesionActiva = uiState.sesionActiva,
+                                    nombreUsuario = uiState.nombre,
+                                    correoUsuario = uiState.correo,
                                     onVolverClick = { navController.popBackStack() },
-                                    usuarioId = uiState.usuarioId,
-                                    onNecesitaSesion = { navController.navigate("login") },
-                                    onRecetaCompletada = { receta ->
-                                        registroViewModel.registrarRecetaCompletada(context, receta.titulo)
-                                    }
+                                    onNecesitaSesion = { navController.navigate("login") }
                                 )
                             }
 
                             composable("favoritos") {
                                 FavoritosScreen(
+                                    academiaViewModel = academiaViewModel,
+                                    sesionActiva = uiState.sesionActiva,
                                     onVolverClick = {
                                         navController.navigate("home") {
                                             popUpTo("home") { inclusive = false }
                                             launchSingleTop = true
                                         }
                                     },
-                                    onExplorarClick = { navController.navigate("biblioteca/Todas") },
-                                    onVideoClick = { youtubeId ->
-                                        navController.navigate("receta/$youtubeId")
+                                    onExplorarClick = { navController.navigate("biblioteca/-1") },
+                                    onRecetaClick = { recetaId ->
+                                        navController.navigate("receta/$recetaId")
                                     },
-                                    usuarioId = uiState.usuarioId,
                                     onNecesitaSesion = { navController.navigate("login") }
                                 )
                             }

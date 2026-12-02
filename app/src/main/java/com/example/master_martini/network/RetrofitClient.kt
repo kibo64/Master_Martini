@@ -18,8 +18,12 @@ object RetrofitClient {
     }
 
     fun initialize(context: Context) {
-        sessionManager = SessionManager(context.applicationContext)
+        if (!::sessionManager.isInitialized) {
+            sessionManager = SessionManager(context.applicationContext)
+        }
     }
+
+
 
     private val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -47,4 +51,10 @@ object RetrofitClient {
     val authApi: AuthApi by lazy {
         authRetrofit.create(AuthApi::class.java)
     }
+
+    val academiaApi: AcademiaApi by lazy {
+        academiaRetrofit.create(AcademiaApi::class.java)
+    }
+
 }
+

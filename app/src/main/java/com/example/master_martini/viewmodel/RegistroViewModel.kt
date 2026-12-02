@@ -5,29 +5,29 @@ import android.net.Uri
 import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.master_martini.data.AppDatabase
-import com.example.master_martini.data.UsuarioEntity
 import com.example.master_martini.network.RetrofitClient
 import com.example.master_martini.network.SessionManager
 import com.example.master_martini.network.dto.LoginRequest
-import kotlinx.coroutines.Dispatchers
+import com.example.master_martini.network.dto.RefreshTokenRequest
+import com.example.master_martini.network.dto.RegisterRequest
+import com.example.master_martini.network.dto.UsuarioResponse
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import retrofit2.Response
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
-import java.security.SecureRandom
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 
 data class RegistroUiState(
-    val usuarioId: Int? = null,
+    val usuarioId: Long? = null,
     val nombre: String = "",
     val correo: String = "",
+    val telefono: String = "",
+    val rutEmpresa: String = "",
+    val rol: String = "",
     val fotoUri: Uri? = null,
     val contrasena: String = "",
     val confirmarContrasena: String = "",
@@ -35,7 +35,7 @@ data class RegistroUiState(
     val errorCorreo: Boolean = false,
     val mensajeError: String = "",
     val sesionActiva: Boolean = false,
-    val recetasCompletadas: List<String> = emptyList()
+    val cargando: Boolean = false
 )
 
 class RegistroViewModel : ViewModel() {
@@ -43,117 +43,74 @@ class RegistroViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(RegistroUiState())
     val uiState: StateFlow<RegistroUiState> = _uiState.asStateFlow()
 
-    private fun crearSalt(): ByteArray =
-        ByteArray(16).also { SecureRandom().nextBytes(it) }
-
-    private fun bytesHex(bytes: ByteArray): String =
-        bytes.joinToString("") { "%02x".format(it) }
-
-    private fun hexBytes(hex: String): ByteArray =
-        hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-
-    private fun generarHash(
-        contrasena: String,
-        salt: ByteArray
-    ): String {
-        val spec = PBEKeySpec(
-            contrasena.toCharArray(),
-            salt,
-            120_000,
-            256
-        )
-
-        return try {
-            val factory = try {
-                SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            } catch (e: Exception) {
-                SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-            }
-
-            factory
-                .generateSecret(spec)
-                .encoded
-                .let(::bytesHex)
-
-        } finally {
-            spec.clearPassword()
-        }
-    }
-
     private fun correoValido(correo: String): Boolean {
         return Patterns.EMAIL_ADDRESS.matcher(correo).matches() &&
                 correo.count { it == '@' } == 1
     }
 
-    private fun claveProgreso(usuarioId: Int?): String =
-        "completadas_${usuarioId ?: 0}"
-
-    private fun leerProgreso(
-        context: Context,
-        usuarioId: Int?
-    ): List<String> {
-        val prefs = context.getSharedPreferences(
-            "master_martini_progreso",
-            Context.MODE_PRIVATE
-        )
-
-        val guardado = prefs.getString(
-            claveProgreso(usuarioId),
-            ""
-        ) ?: ""
-
-        return if (guardado.isBlank()) {
-            emptyList()
-        } else {
-            guardado.split(";;;").filter { it.isNotBlank() }
+    private fun extraerMensajeError(response: Response<*>, fallback: String): String {
+        return try {
+            val raw = response.errorBody()?.string()
+            if (!raw.isNullOrBlank()) {
+                JSONObject(raw).optString("message").ifBlank { fallback }
+            } else {
+                fallback
+            }
+        } catch (_: Exception) {
+            fallback
         }
     }
 
-    private fun guardarProgreso(
-        context: Context,
-        usuarioId: Int?,
-        lista: List<String>
-    ) {
-        val prefs = context.getSharedPreferences(
-            "master_martini_progreso",
-            Context.MODE_PRIVATE
-        )
-
-        prefs.edit()
-            .putString(claveProgreso(usuarioId), lista.joinToString(";;;"))
-            .apply()
-    }
-
-    fun registrarRecetaCompletada(
-        context: Context,
-        tituloReceta: String
-    ) {
-        val usuarioActual = _uiState.value.usuarioId
-        val actuales = _uiState.value.recetasCompletadas
-
-        val actualizadas = if (actuales.contains(tituloReceta)) {
-            actuales
-        } else {
-            actuales + tituloReceta
-        }
-
-        guardarProgreso(context, usuarioActual, actualizadas)
-
+    private fun aplicarUsuario(usuario: UsuarioResponse) {
         _uiState.update {
-            it.copy(recetasCompletadas = actualizadas)
-        }
-    }
-
-    fun cargarDatosLocales(context: Context) {
-        val progresoInvitado = leerProgreso(context, null)
-
-        _uiState.update {
-            RegistroUiState(
-                recetasCompletadas = progresoInvitado
+            it.copy(
+                usuarioId = usuario.id,
+                nombre = usuario.nombre,
+                correo = usuario.correo,
+                telefono = usuario.telefono.orEmpty(),
+                rutEmpresa = usuario.rutEmpresa.orEmpty(),
+                rol = usuario.rol,
+                fotoUri = usuario.fotoUrl
+                    ?.takeIf { url -> url.isNotBlank() }
+                    ?.let(Uri::parse),
+                contrasena = "",
+                confirmarContrasena = "",
+                sesionActiva = true,
+                mensajeError = "",
+                cargando = false
             )
         }
     }
 
+    fun restaurarSesion(context: Context, onSesionRestaurada: (Boolean) -> Unit = {}) {
+        val session = SessionManager(context.applicationContext)
+        if (!session.isLoggedIn()) {
+            _uiState.update { RegistroUiState() }
+            onSesionRestaurada(false)
+            return
+        }
+
+        viewModelScope.launch {
+            try {
+                val response = RetrofitClient.authApi.obtenerPerfil()
+                val body = response.body()
+
+                if (response.isSuccessful && body != null && body.success && body.data != null) {
+                    aplicarUsuario(body.data)
+                    onSesionRestaurada(true)
+                } else {
+                    if (response.code() == 401 || response.code() == 403) {
+                        session.clearSession()
+                    }
+                    _uiState.update { RegistroUiState() }
+                    onSesionRestaurada(false)
+                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(cargando = false) }
+                onSesionRestaurada(false)
+            }
+        }
+    }
 
     fun registrarCuenta(
         context: Context,
@@ -170,17 +127,14 @@ class RegistroViewModel : ViewModel() {
                 onResultado(false, "Ingresa tu nombre.")
                 return
             }
-
             !correoValido(correo) -> {
                 onResultado(false, "Ingresa un correo electrónico válido.")
                 return
             }
-
             contrasena.length < 8 -> {
                 onResultado(false, "Usa al menos 8 caracteres en tu contraseña.")
                 return
             }
-
             contrasena != confirmarContrasena -> {
                 onResultado(false, "Las contraseñas no coinciden.")
                 return
@@ -188,9 +142,10 @@ class RegistroViewModel : ViewModel() {
         }
 
         viewModelScope.launch {
+            _uiState.update { it.copy(cargando = true) }
             try {
                 val response = RetrofitClient.authApi.register(
-                    com.example.master_martini.network.dto.RegisterRequest(
+                    RegisterRequest(
                         nombre = nombre,
                         correo = correo,
                         contrasena = contrasena,
@@ -202,54 +157,26 @@ class RegistroViewModel : ViewModel() {
 
                 val body = response.body()
 
-                if (!response.isSuccessful || body == null || !body.success) {
+                if (!response.isSuccessful || body == null || !body.success || body.data == null) {
+                    _uiState.update { it.copy(cargando = false) }
                     onResultado(
                         false,
-                        body?.message ?: "No se pudo crear la cuenta."
+                        body?.message ?: extraerMensajeError(response, "No se pudo crear la cuenta.")
                     )
                     return@launch
                 }
 
                 val auth = body.data
-
-                if (auth == null) {
-                    onResultado(
-                        false,
-                        "El servidor no devolvió los datos de la cuenta."
-                    )
-                    return@launch
-                }
-
-                // Guardar los tokens JWT
                 SessionManager(context.applicationContext).saveTokens(
                     auth.accessToken,
                     auth.refreshToken
                 )
 
-                val usuario = auth.usuario
-                val usuarioId = usuario.id.toInt()
-
-                val progresoUsuario = leerProgreso(context, usuarioId)
-
-                _uiState.update {
-                    it.copy(
-                        usuarioId = usuarioId,
-                        nombre = usuario.nombre,
-                        correo = usuario.correo,
-                        fotoUri = usuario.fotoUrl
-                            ?.takeIf { url -> url.isNotBlank() }
-                            ?.let(Uri::parse),
-                        contrasena = "",
-                        confirmarContrasena = "",
-                        sesionActiva = true,
-                        mensajeError = "",
-                        recetasCompletadas = progresoUsuario
-                    )
-                }
-
+                aplicarUsuario(auth.usuario)
                 onResultado(true, "Cuenta creada correctamente.")
 
             } catch (e: Exception) {
+                _uiState.update { it.copy(cargando = false) }
                 onResultado(
                     false,
                     "Error de conexión con el servidor: ${e.localizedMessage ?: "intenta nuevamente"}"
@@ -257,7 +184,6 @@ class RegistroViewModel : ViewModel() {
             }
         }
     }
-
 
     fun iniciarSesion(
         context: Context,
@@ -268,7 +194,7 @@ class RegistroViewModel : ViewModel() {
         val correo = correoIngresado.trim().lowercase()
 
         if (!correoValido(correo)) {
-            onResultado(false, "Ingresa un correo Gmail válido.")
+            onResultado(false, "Ingresa un correo electrónico válido.")
             return
         }
 
@@ -278,6 +204,7 @@ class RegistroViewModel : ViewModel() {
         }
 
         viewModelScope.launch {
+            _uiState.update { it.copy(cargando = true) }
             try {
                 val response = RetrofitClient.authApi.login(
                     LoginRequest(
@@ -288,57 +215,26 @@ class RegistroViewModel : ViewModel() {
 
                 val body = response.body()
 
-                if (!response.isSuccessful || body == null || !body.success) {
+                if (!response.isSuccessful || body == null || !body.success || body.data == null) {
+                    _uiState.update { it.copy(cargando = false) }
                     onResultado(
                         false,
-                        body?.message
-                            ?: "No se pudo iniciar sesión. Verifica tus datos."
+                        body?.message ?: extraerMensajeError(response, "Credenciales inválidas.")
                     )
                     return@launch
                 }
 
                 val auth = body.data
-
-                if (auth == null) {
-                    onResultado(
-                        false,
-                        "El servidor no devolvió los datos del usuario."
-                    )
-                    return@launch
-                }
-
                 SessionManager(context.applicationContext).saveTokens(
                     auth.accessToken,
                     auth.refreshToken
                 )
 
-                val usuario = auth.usuario
-                val usuarioId = usuario.id.toInt()
-
-                val progresoUsuario = leerProgreso(context, usuarioId)
-
-                _uiState.update {
-                    it.copy(
-                        usuarioId = usuarioId,
-                        nombre = usuario.nombre,
-                        correo = usuario.correo,
-                        fotoUri = usuario.fotoUrl
-                            ?.takeIf { url -> url.isNotBlank() }
-                            ?.let(Uri::parse),
-                        contrasena = "",
-                        confirmarContrasena = "",
-                        sesionActiva = true,
-                        mensajeError = "",
-                        recetasCompletadas = progresoUsuario
-                    )
-                }
-
-                onResultado(
-                    true,
-                    "Sesión iniciada correctamente."
-                )
+                aplicarUsuario(auth.usuario)
+                onResultado(true, "Sesión iniciada correctamente.")
 
             } catch (e: Exception) {
+                _uiState.update { it.copy(cargando = false) }
                 onResultado(
                     false,
                     "Error de conexión con el servidor: ${e.localizedMessage ?: "intenta nuevamente"}"
@@ -347,79 +243,54 @@ class RegistroViewModel : ViewModel() {
         }
     }
 
-    fun cerrarSesion() {
-        _uiState.update {
-            RegistroUiState()
+    fun cerrarSesion(context: Context, onFinalizado: () -> Unit = {}) {
+        val session = SessionManager(context.applicationContext)
+        val refreshToken = session.getRefreshToken()
+
+        viewModelScope.launch {
+            try {
+                if (!refreshToken.isNullOrBlank()) {
+                    RetrofitClient.authApi.logout(RefreshTokenRequest(refreshToken))
+                }
+            } catch (_: Exception) {
+            } finally {
+                session.clearSession()
+                _uiState.update { RegistroUiState() }
+                onFinalizado()
+            }
         }
     }
 
     fun onNombreChange(nuevoNombre: String) {
         _uiState.update {
-            it.copy(
-                nombre = nuevoNombre,
-                errorNombre = false,
-                mensajeError = ""
-            )
+            it.copy(nombre = nuevoNombre, errorNombre = false, mensajeError = "")
         }
     }
 
     fun onCorreoChange(nuevoCorreo: String) {
         _uiState.update {
-            it.copy(
-                correo = nuevoCorreo,
-                errorCorreo = false,
-                mensajeError = ""
-            )
+            it.copy(correo = nuevoCorreo, errorCorreo = false, mensajeError = "")
         }
     }
 
     fun onContrasenaChange(valor: String) {
-        _uiState.update {
-            it.copy(
-                contrasena = valor,
-                mensajeError = ""
-            )
-        }
+        _uiState.update { it.copy(contrasena = valor, mensajeError = "") }
     }
 
     fun onConfirmarContrasenaChange(valor: String) {
-        _uiState.update {
-            it.copy(
-                confirmarContrasena = valor,
-                mensajeError = ""
-            )
-        }
+        _uiState.update { it.copy(confirmarContrasena = valor, mensajeError = "") }
     }
 
-    fun procesarYGuardarFoto(
-        context: Context,
-        uri: Uri?
-    ) {
+    fun procesarYGuardarFoto(context: Context, uri: Uri?) {
         if (uri == null) return
-
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-
-                val archivo = File(
-                    context.filesDir,
-                    "foto_perfil_master.jpg"
-                )
-
-                FileOutputStream(archivo).use { output ->
-                    input.copyTo(output)
-                }
-
-                _uiState.update {
-                    it.copy(fotoUri = Uri.fromFile(archivo))
-                }
+                val archivo = File(context.filesDir, "foto_perfil_master.jpg")
+                FileOutputStream(archivo).use { output -> input.copyTo(output) }
+                _uiState.update { it.copy(fotoUri = Uri.fromFile(archivo)) }
             }
-
-        } catch (e: Exception) {
-            _uiState.update {
-                it.copy(
-                    mensajeError = "No se pudo guardar la foto."
-                )
-            }
+        } catch (_: Exception) {
+            _uiState.update { it.copy(mensajeError = "No se pudo guardar la foto.") }
         }
     }
 }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,11 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,9 +34,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.master_martini.data.AppDatabase
+import com.example.master_martini.viewmodel.AcademiaViewModel
 import com.example.master_martini.viewmodel.RegistroViewModel
-import kotlinx.coroutines.flow.flowOf
 
 private val PerfilGreen = Color(0xFF244D3B)
 private val PerfilDarkGreen = Color(0xFF18372B)
@@ -46,29 +43,102 @@ private val PerfilGold = Color(0xFFD9AD50)
 private val PerfilCream = Color(0xFFFAF7F0)
 private val PerfilBorder = Color(0xFFE6E0D4)
 
+private data class CotizacionUiItem(
+    val id: String,
+    val tituloReceta: String,
+    val estado: String,
+    val factorEscala: Double?,
+    val telefono: String?,
+    val cantidadInsumos: Int,
+    val fecha: String? = null,
+    val montoEstimado: String? = null,
+    val respuestaAdmin: String? = null
+)
+
 @Composable
 fun PerfilScreen(
     viewModel: RegistroViewModel,
+    academiaViewModel: AcademiaViewModel,
     onVolverClick: () -> Unit = {},
     onIrARegistroClick: () -> Unit = {},
-    onIrALoginClick: () -> Unit = {}
+    onIrALoginClick: () -> Unit = {},
+    onIrACertificadosClick: () -> Unit = {},
+    onIrAAdminClick: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val academiaState by academiaViewModel.uiState.collectAsState()
+    val completadasLocales by ProgresoLocalMartini.completadasLocales.collectAsState()
+    val certificadosLocales by ProgresoLocalMartini.certificadosLocales.collectAsState()
+    val cotizacionesLocales by ProgresoLocalMartini.cotizacionesLocales.collectAsState()
+    val cotizacionesGlobales by ProgresoLocalMartini.cotizacionesGlobales.collectAsState()
     val context = LocalContext.current
-    val dao = remember { AppDatabase.getDatabase(context).favoritoDao() }
+    var mostrarCotizaciones by remember { mutableStateOf(false) }
 
-    val favoritosFlow = remember(dao, uiState.usuarioId) {
-        val id = uiState.usuarioId
-        if (id != null) dao.obtenerFavoritos(id) else flowOf(emptyList())
+    val esAdmin = remember(uiState.rol, uiState.correo) {
+        val r = uiState.rol.trim().uppercase()
+        r == "ADMIN" || r == "ADMINISTRADOR" || uiState.correo.trim().lowercase().startsWith("admin@")
     }
-    val favoritos by favoritosFlow.collectAsState(initial = emptyList())
+    val pendientesAdmin = remember(cotizacionesGlobales) {
+        cotizacionesGlobales.count { it.estado.equals("PENDIENTE", ignoreCase = true) }
+    }
 
-    val completadas = uiState.recetasCompletadas
-    val totalCatalogo = videosMartini.size
+    LaunchedEffect(Unit) {
+        ProgresoLocalMartini.cargar(context)
+        ProgresoLocalMartini.cargarCotizacionesGlobales(context)
+    }
+
+    val titulosCompletadas = remember(academiaState.progresos, completadasLocales) {
+        val deBackend = academiaState.progresos
+            .filter { it.completada }
+            .map { it.recetaTitulo ?: "Receta #${it.recetaId}" }
+        val deLocal = completadasLocales
+            .sortedByDescending { it }
+            .mapNotNull { idLocal ->
+                val idx = (-idLocal - 1L).toInt()
+                videosMartini.getOrNull(idx)?.titulo
+            }
+        (deBackend + deLocal).distinct()
+    }
+
+    val totalCompletadas = titulosCompletadas.size
+    val totalCatalogo = remember(academiaState.recetas, totalCompletadas) {
+        val base = if (academiaState.recetas.isNotEmpty()) academiaState.recetas.size else videosMartini.size
+        base.coerceAtLeast(totalCompletadas.coerceAtLeast(1))
+    }
+
+    val totalCertificados = academiaState.certificados.size + certificadosLocales.size
+
+    val todasLasCotizaciones = remember(academiaState.cotizaciones, cotizacionesLocales) {
+        val deBackend = academiaState.cotizaciones.map { cot ->
+            CotizacionUiItem(
+                id = "b_${cot.id}",
+                tituloReceta = cot.recetaTitulo ?: "Receta #${cot.recetaId}",
+                estado = (cot.estado ?: "PENDIENTE").uppercase(),
+                factorEscala = cot.factorEscala,
+                telefono = cot.telefonoContacto,
+                cantidadInsumos = cot.detalles.size
+            )
+        }
+        val deLocal = cotizacionesLocales.map { cot ->
+            CotizacionUiItem(
+                id = cot.id,
+                tituloReceta = cot.recetaTitulo,
+                estado = cot.estado.uppercase(),
+                factorEscala = cot.factorEscala,
+                telefono = cot.telefonoContacto,
+                cantidadInsumos = cot.cantidadInsumos,
+                fecha = cot.fecha,
+                montoEstimado = cot.montoEstimado.takeIf { it.isNotBlank() },
+                respuestaAdmin = cot.respuestaAdmin.takeIf { it.isNotBlank() }
+            )
+        }
+        deBackend + deLocal
+    }
+
     val rangoTecnico = when {
-        completadas.size >= 6 -> "Maestro Artesano Martini"
-        completadas.size >= 3 -> "Especialista Técnico"
-        completadas.size >= 1 -> "Pastelero en Formación"
+        totalCompletadas >= 6 -> "Maestro Artesano Martini"
+        totalCompletadas >= 3 -> "Especialista Técnico"
+        totalCompletadas >= 1 -> "Pastelero en Formación"
         else -> "Emprendedor Asociado"
     }
 
@@ -78,7 +148,7 @@ fun PerfilScreen(
                 context.contentResolver.openInputStream(uri)?.use {
                     BitmapFactory.decodeStream(it)?.asImageBitmap()
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
         }
@@ -138,7 +208,7 @@ fun PerfilScreen(
                     )
 
                     Text(
-                        text = "Inicia sesión o crea una cuenta para registrar tu progreso técnico y recetas guardadas.",
+                        text = "Inicia sesión o crea una cuenta para registrar tu progreso técnico, cotizaciones y certificados.",
                         fontSize = 14.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center,
@@ -149,36 +219,21 @@ fun PerfilScreen(
 
                     Button(
                         onClick = onIrALoginClick,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PerfilGreen
-                        ),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PerfilGreen),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text(
-                            "Iniciar sesión",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Iniciar sesión", color = Color.White, fontWeight = FontWeight.Bold)
                     }
 
                     OutlinedButton(
                         onClick = onIrARegistroClick,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
                         border = BorderStroke(1.5.dp, PerfilGreen),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = PerfilGreen
-                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PerfilGreen),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text(
-                            "Crear cuenta",
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Crear cuenta", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -249,6 +304,55 @@ fun PerfilScreen(
                 }
             }
 
+            if (esAdmin) {
+                Surface(
+                    color = PerfilDarkGreen,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.5.dp, PerfilGold),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onIrAAdminClick() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = PerfilGold.copy(alpha = 0.22f),
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = PerfilGold)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "PANEL DE ADMINISTRACIÓN",
+                                color = PerfilGold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.sp
+                            )
+                            Text(
+                                text = if (pendientesAdmin > 0) {
+                                    "Gestionar cotizaciones ($pendientesAdmin pendientes)"
+                                } else {
+                                    "Gestionar cotizaciones (${cotizacionesGlobales.size})"
+                                },
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PerfilGold)
+                    }
+                }
+            }
+
             Surface(
                 color = PerfilDarkGreen,
                 shape = RoundedCornerShape(20.dp),
@@ -260,12 +364,7 @@ fun PerfilScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.EmojiEvents,
-                            contentDescription = null,
-                            tint = PerfilGold,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        Icon(Icons.Rounded.EmojiEvents, null, tint = PerfilGold, modifier = Modifier.size(24.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Academia Técnica Martini",
@@ -286,7 +385,7 @@ fun PerfilScreen(
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(
-                                    text = "${completadas.size} / $totalCatalogo",
+                                    text = "$totalCompletadas / $totalCatalogo",
                                     color = PerfilGold,
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -306,7 +405,7 @@ fun PerfilScreen(
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(
-                                    text = "${favoritos.size}",
+                                    text = "${academiaState.favoritos.size}",
                                     color = Color.White,
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -321,31 +420,24 @@ fun PerfilScreen(
                     }
 
                     LinearProgressIndicator(
-                        progress = { (completadas.size.toFloat() / totalCatalogo.toFloat()).coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp),
+                        progress = { (totalCompletadas.toFloat() / totalCatalogo.toFloat()).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
                         color = PerfilGold,
                         trackColor = Color.White.copy(alpha = 0.2f),
                         strokeCap = StrokeCap.Round
                     )
 
-                    if (completadas.isNotEmpty()) {
+                    if (titulosCompletadas.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "Preparaciones certificadas:",
+                                text = "Preparaciones completadas:",
                                 color = PerfilGold,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            completadas.forEach { titulo ->
+                            titulosCompletadas.take(5).forEach { titulo ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = PerfilGold,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    Icon(Icons.Rounded.CheckCircle, null, tint = PerfilGold, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = titulo,
@@ -368,6 +460,29 @@ fun PerfilScreen(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Mi Academia",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.Gray,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                MenuOptionRow(
+                    icon = Icons.Rounded.WorkspacePremium,
+                    title = "Certificados ($totalCertificados)",
+                    iconColor = PerfilGold,
+                    textColor = PerfilDarkGreen,
+                    onClick = onIrACertificadosClick
+                )
+                MenuOptionRow(
+                    icon = Icons.Rounded.RequestQuote,
+                    title = "Mis Cotizaciones (${todasLasCotizaciones.size})",
+                    iconColor = PerfilGreen,
+                    textColor = PerfilDarkGreen,
+                    onClick = { mostrarCotizaciones = true }
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Ajustes y soporte",
                     fontSize = 14.sp,
@@ -394,13 +509,174 @@ fun PerfilScreen(
                     textColor = Color(0xFFD32F2F),
                     showArrow = false,
                     onClick = {
-                        viewModel.cerrarSesion()
-                        onVolverClick()
+                        viewModel.cerrarSesion(context) {
+                            ProgresoLocalMartini.limpiarSesion()
+                            academiaViewModel.limpiarDatosUsuario()
+                            onVolverClick()
+                        }
                     }
                 )
             }
         }
     }
+
+    if (mostrarCotizaciones) {
+        MisCotizacionesDialog(
+            cotizaciones = todasLasCotizaciones,
+            onDismiss = { mostrarCotizaciones = false }
+        )
+    }
+}
+
+@Composable
+private fun MisCotizacionesDialog(
+    cotizaciones: List<CotizacionUiItem>,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = {
+            Text("Mis Cotizaciones", fontWeight = FontWeight.Bold, color = PerfilDarkGreen)
+        },
+        text = {
+            if (cotizaciones.isEmpty()) {
+                Text(
+                    text = "Todavía no has solicitado cotizaciones. Puedes pedir una entrando a cualquier receta y presionando el botón Cotizar.",
+                    color = Color.Gray,
+                    fontSize = 14.sp
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(cotizaciones, key = { it.id }) { cot ->
+                        val tieneRespuesta = !cot.montoEstimado.isNullOrBlank() || !cot.respuestaAdmin.isNullOrBlank()
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = PerfilCream,
+                            border = BorderStroke(1.dp, if (tieneRespuesta) PerfilGold else PerfilBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = cot.tituloReceta,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PerfilDarkGreen,
+                                        fontSize = 14.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (cot.estado == "COTIZADA") {
+                                            PerfilGreen.copy(alpha = 0.16f)
+                                        } else {
+                                            PerfilGold.copy(alpha = 0.25f)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = cot.estado,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (cot.estado == "COTIZADA") PerfilGreen else PerfilDarkGreen,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Escala: ${formatearCantidad(cot.factorEscala)}x • Tel: ${cot.telefono ?: "-"}",
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
+                                )
+                                if (cot.cantidadInsumos > 0) {
+                                    Text(
+                                        text = "${cot.cantidadInsumos} insumos calculados",
+                                        fontSize = 12.sp,
+                                        color = PerfilGreen,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (!cot.fecha.isNullOrBlank()) {
+                                    Text(
+                                        text = "Solicitada: ${cot.fecha}",
+                                        fontSize = 11.sp,
+                                        color = Color.Gray
+                                    )
+                                }
+
+                                if (tieneRespuesta) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color.White,
+                                        border = BorderStroke(1.dp, PerfilGold.copy(alpha = 0.6f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Text(
+                                                text = "RESPUESTA EJECUTIVO MASTER MARTINI",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = PerfilGreen
+                                            )
+                                            if (!cot.montoEstimado.isNullOrBlank()) {
+                                                Text(
+                                                    text = "Total estimado: ${cot.montoEstimado}",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = PerfilDarkGreen
+                                                )
+                                            }
+                                            if (!cot.respuestaAdmin.isNullOrBlank()) {
+                                                Text(
+                                                    text = cot.respuestaAdmin,
+                                                    fontSize = 12.sp,
+                                                    color = Color(0xFF302D28)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            val texto = "Hola Master Martini, acepto mi cotización de ${cot.tituloReceta} (${formatearCantidad(cot.factorEscala)}x) por ${cot.montoEstimado.orEmpty()}."
+                                            val uri = Uri.parse("https://wa.me/56912345678?text=${Uri.encode(texto)}")
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                        },
+                                        border = BorderStroke(1.dp, PerfilGreen),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PerfilGreen),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Confirmar pedido por WhatsApp", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = PerfilGreen, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 @Composable
@@ -431,16 +707,8 @@ fun MenuOptionRow(
                 color = iconColor.copy(alpha = 0.1f),
                 modifier = Modifier.size(40.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = iconColor,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(icon, contentDescription = title, tint = iconColor, modifier = Modifier.size(20.dp))
                 }
             }
             Spacer(modifier = Modifier.width(16.dp))

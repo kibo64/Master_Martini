@@ -10,305 +10,224 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.master_martini.data.AppDatabase
-import com.example.master_martini.data.FavoritoEntity
-import java.text.Normalizer
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
+import com.example.master_martini.network.dto.RecetaResponse
+import com.example.master_martini.viewmodel.AcademiaViewModel
+import com.example.master_martini.viewmodel.formatearDuracion
 
-private val MartiniGreen = Color(0xFF244D3B)
-private val MartiniDarkGreen = Color(0xFF18372B)
-private val MartiniGold = Color(0xFFD9AD50)
-private val MartiniCream = Color(0xFFFAF7F0)
-private val MartiniBorder = Color(0xFFE6E0D4)
-private val MartiniText = Color(0xFF302D28)
+private val BibGreen = Color(0xFF244D3B)
+private val BibDarkGreen = Color(0xFF18372B)
+private val BibGold = Color(0xFFD9AD50)
+private val BibCream = Color(0xFFFAF7F0)
+private val BibText = Color(0xFF302D28)
+private val BibBorder = Color(0xFFE6E0D4)
 
-private fun normalizarTexto(texto: String): String {
-    val sinAcentos = Normalizer.normalize(texto, Normalizer.Form.NFD)
-        .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
-    return sinAcentos.lowercase().trim()
-}
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BibliotecaScreen(
-    categoriaInicial: String? = null,
-    onVolverClick: () -> Unit = {},
-    onFavoritosClick: () -> Unit = {},
-    onVideoClick: (VideoMartini) -> Unit = {},
-    usuarioId: Int? = null,
-    onNecesitaSesion: () -> Unit = {}
+    categoriaInicialId: Long = -1L,
+    academiaViewModel: AcademiaViewModel,
+    sesionActiva: Boolean,
+    onVolverClick: () -> Unit,
+    onFavoritosClick: () -> Unit,
+    onRecetaClick: (Long) -> Unit,
+    onNecesitaSesion: () -> Unit
 ) {
-    val context = LocalContext.current
-    val dao = remember { AppDatabase.getDatabase(context).favoritoDao() }
-    val scope = rememberCoroutineScope()
-
-    val favoritosFlow = remember(dao, usuarioId) {
-        if (usuarioId != null) dao.obtenerFavoritos(usuarioId) else flowOf(emptyList())
+    val state by academiaViewModel.uiState.collectAsState()
+    var categoriaSeleccionadaId by remember(categoriaInicialId) {
+        mutableStateOf(if (categoriaInicialId > 0L) categoriaInicialId else null)
     }
-    val favoritos by favoritosFlow.collectAsState(initial = emptyList())
+    var busqueda by remember { mutableStateOf("") }
 
-    var categoriaSeleccionada by remember(categoriaInicial) { mutableStateOf(categoriaInicial) }
-    var textoBusqueda by remember { mutableStateOf("") }
+    LaunchedEffect(categoriaSeleccionadaId) {
+        academiaViewModel.cargarRecetas(categoriaSeleccionadaId)
+    }
 
-    val videosFiltrados = remember(categoriaSeleccionada, textoBusqueda) {
-        val porCategoria = if (
-            categoriaSeleccionada.isNullOrBlank() ||
-            categoriaSeleccionada == "Todas" ||
-            categoriaSeleccionada == "Todos"
-        ) {
-            videosMartini
-        } else {
-            videosMartini.filter { it.categoria.equals(categoriaSeleccionada, ignoreCase = true) }
+    val completadasIds = remember(state.progresos) {
+        state.progresos.filter { it.completada }.map { it.recetaId }.toSet()
+    }
+    val categoriasActivas = remember(state.categorias) {
+        state.categorias.filter { it.activa != false }.sortedBy { it.orden ?: Int.MAX_VALUE }
+    }
+
+    val recetasFiltradas = remember(state.recetas, busqueda, categoriaSeleccionadaId) {
+        val q = busqueda.trim().lowercase()
+        state.recetas.filter { r ->
+            val coincideCat = categoriaSeleccionadaId == null || r.categoriaId == categoriaSeleccionadaId
+            val coincideTexto = q.isEmpty() ||
+                    r.titulo.lowercase().contains(q) ||
+                    (r.descripcion?.lowercase()?.contains(q) == true) ||
+                    (r.categoriaNombre?.lowercase()?.contains(q) == true)
+            coincideCat && coincideTexto
         }
+    }
 
-        val consultaNormalizada = normalizarTexto(textoBusqueda)
-        if (consultaNormalizada.isBlank()) {
-            porCategoria
-        } else {
-            porCategoria.filter { video ->
-                normalizarTexto(video.titulo).contains(consultaNormalizada) ||
-                        normalizarTexto(video.descripcion).contains(consultaNormalizada) ||
-                        normalizarTexto(video.categoria).contains(consultaNormalizada) ||
-                        video.ingredientes.any { normalizarTexto(it).contains(consultaNormalizada) }
-            }
+    val nombreCatSeleccionada = remember(categoriaSeleccionadaId, categoriasActivas) {
+        categoriasActivas.find { it.id == categoriaSeleccionadaId }?.nombre
+    }
+
+    val usarRespaldoLocal = !state.cargandoRecetas && state.recetas.isEmpty()
+
+    val videosLocalesFiltrados = remember(busqueda, nombreCatSeleccionada) {
+        val q = busqueda.trim().lowercase()
+        videosMartini.filter { v ->
+            val coincideCat = nombreCatSeleccionada == null ||
+                    normalizarTexto(v.categoria) == normalizarTexto(nombreCatSeleccionada)
+            val coincideTexto = q.isEmpty() ||
+                    v.titulo.lowercase().contains(q) ||
+                    v.descripcion.lowercase().contains(q) ||
+                    v.categoria.lowercase().contains(q)
+            coincideCat && coincideTexto
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MartiniCream)
+            .background(BibCream)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MartiniGreen)
+                .background(BibDarkGreen)
                 .statusBarsPadding()
-                .padding(top = 18.dp, bottom = 18.dp, start = 12.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            IconButton(onClick = onVolverClick, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Rounded.ArrowBack, "Volver", tint = Color.White)
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onVolverClick) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", tint = Color.White)
+                }
                 Text(
-                    text = "Academia Martini",
+                    text = "Biblioteca Técnica",
                     color = Color.White,
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = "Técnicas y preparaciones oficiales",
-                    color = MartiniCream.copy(alpha = 0.85f),
-                    fontSize = 13.sp
-                )
-            }
-            IconButton(
-                onClick = { if (usuarioId == null) onNecesitaSesion() else onFavoritosClick() },
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(Color.White.copy(alpha = 0.12f), CircleShape)
-            ) {
-                Icon(Icons.Rounded.Favorite, "Ver favoritos", tint = MartiniGold)
-            }
-        }
-
-        OutlinedTextField(
-            value = textoBusqueda,
-            onValueChange = { textoBusqueda = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp),
-            placeholder = {
-                Text(
-                    text = "Buscar receta o marca (Ariba, Caravella, Orasí...)",
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Buscar",
-                    tint = MartiniGreen
-                )
-            },
-            trailingIcon = {
-                if (textoBusqueda.isNotBlank()) {
-                    IconButton(onClick = { textoBusqueda = "" }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Limpiar búsqueda",
-                            tint = Color.Gray
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = MartiniDarkGreen,
-                unfocusedTextColor = MartiniText,
-                focusedContainerColor = Color.White,
-                unfocusedContainerColor = Color.White,
-                focusedBorderColor = MartiniGreen,
-                unfocusedBorderColor = MartiniBorder,
-                cursorColor = MartiniGreen
-            )
-        )
-
-        val categorias = listOf("Todos", "Chocolatería", "Pastelería", "Panadería", "Gelatería")
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(categorias) { categoria ->
-                val esTodos = categoria == "Todos"
-                val seleccionada = if (esTodos) {
-                    categoriaSeleccionada == null || categoriaSeleccionada == "Todas" || categoriaSeleccionada == "Todos"
-                } else {
-                    categoriaSeleccionada == categoria
-                }
-
-                Surface(
-                    onClick = {
-                        categoriaSeleccionada = if (esTodos) "Todos" else categoria
-                    },
-                    shape = RoundedCornerShape(24.dp),
-                    color = if (seleccionada) MartiniDarkGreen else Color.White,
-                    border = if (!seleccionada) BorderStroke(1.dp, MartiniBorder) else null
-                ) {
-                    Text(
-                        text = categoria,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (seleccionada) Color.White else MartiniText,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
-                    )
+                IconButton(onClick = onFavoritosClick) {
+                    Icon(Icons.Rounded.Favorite, "Favoritos", tint = BibGold)
                 }
             }
-        }
 
-        if (videosFiltrados.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(28.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MartiniGold.copy(alpha = 0.16f),
-                        border = BorderStroke(1.5.dp, MartiniGold.copy(alpha = 0.45f)),
-                        modifier = Modifier.size(96.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MartiniGold,
-                                modifier = Modifier.size(44.dp)
-                            )
+            OutlinedTextField(
+                value = busqueda,
+                onValueChange = { busqueda = it },
+                placeholder = { Text("Buscar recetas, técnicas o categorías...", fontSize = 14.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = BibGreen) },
+                trailingIcon = {
+                    if (busqueda.isNotEmpty()) {
+                        IconButton(onClick = { busqueda = "" }) {
+                            Icon(Icons.Rounded.Close, "Limpiar", tint = Color.Gray)
                         }
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "Sin recetas para \"$textoBusqueda\"",
-                        color = MartiniDarkGreen,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = Color.White,
+                    focusedBorderColor = BibGold,
+                    unfocusedBorderColor = Color.Transparent
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                FilterChip(
+                    selected = categoriaSeleccionadaId == null,
+                    onClick = { categoriaSeleccionadaId = null },
+                    label = { Text("Todas", fontWeight = FontWeight.SemiBold) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = BibDarkGreen,
+                        selectedLabelColor = BibGold
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Prueba con otra marca o cambia la categoría seleccionada.",
-                        color = Color.Gray,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
+                )
+            }
+            items(categoriasActivas, key = { it.id }) { cat ->
+                FilterChip(
+                    selected = categoriaSeleccionadaId == cat.id,
+                    onClick = { categoriaSeleccionadaId = cat.id },
+                    label = { Text(cat.nombre, fontWeight = FontWeight.SemiBold) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = BibDarkGreen,
+                        selectedLabelColor = BibGold
                     )
-                    Spacer(modifier = Modifier.height(20.dp))
-                    Button(
-                        onClick = {
-                            textoBusqueda = ""
-                            categoriaSeleccionada = "Todos"
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MartiniGreen,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
-                    ) {
-                        Text(
-                            text = "Mostrar todas las recetas",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            textDecoration = TextDecoration.None
+                )
+            }
+        }
+
+        if (state.cargandoRecetas && state.recetas.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = BibGreen)
+            }
+        } else if (usarRespaldoLocal) {
+            if (videosLocalesFiltrados.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("No se encontraron talleres en esta categoría.", color = Color.Gray, fontSize = 13.sp)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(videosLocalesFiltrados, key = { it.url }) { video ->
+                        val indexOriginal = videosMartini.indexOf(video)
+                        VideoLocalCard(
+                            video = video,
+                            onClick = { onRecetaClick(-(indexOriginal + 1L)) }
                         )
                     }
+                }
+            }
+        } else if (recetasFiltradas.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.VideoLibrary, null, tint = Color.Gray, modifier = Modifier.size(48.dp))
+                    Text("No se encontraron talleres", fontWeight = FontWeight.Bold, color = BibDarkGreen)
+                    Text("Prueba cambiando de categoría o limpiando la búsqueda.", color = Color.Gray, fontSize = 13.sp)
                 }
             }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(videosFiltrados, key = { it.youtubeId }) { video ->
-                    val esFav = favoritos.any { it.titulo == video.titulo }
-                    VideoCardPremium(
-                        video = video,
-                        guardado = esFav,
-                        onReproducir = { onVideoClick(video) },
-                        onFavoritoClick = {
-                            if (usuarioId == null) {
-                                onNecesitaSesion()
-                            } else {
-                                scope.launch {
-                                    if (esFav) {
-                                        dao.eliminarFavorito(video.titulo, usuarioId)
-                                    } else {
-                                        dao.guardarFavorito(
-                                            FavoritoEntity(
-                                                titulo = video.titulo,
-                                                descripcion = video.descripcion,
-                                                duracion = video.duracion,
-                                                nivel = video.nivel,
-                                                url = video.url,
-                                                categoria = video.categoria,
-                                                usuarioId = usuarioId
-                                            )
-                                        )
-                                    }
-                                }
-                            }
+                items(recetasFiltradas, key = { it.id }) { receta ->
+                    RecetaCatalogoCard(
+                        receta = receta,
+                        esFavorito = receta.id in state.favoritosIds,
+                        estaCompletada = receta.id in completadasIds,
+                        onClick = { onRecetaClick(receta.id) },
+                        onToggleFavorito = {
+                            if (!sesionActiva) onNecesitaSesion()
+                            else academiaViewModel.toggleFavorito(receta.id)
                         }
                     )
                 }
@@ -318,26 +237,172 @@ fun BibliotecaScreen(
 }
 
 @Composable
-fun VideoCardPremium(
-    video: VideoMartini,
-    guardado: Boolean,
-    onReproducir: () -> Unit,
-    onFavoritoClick: () -> Unit
+internal fun RecetaCatalogoCard(
+    receta: RecetaResponse,
+    esFavorito: Boolean,
+    estaCompletada: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorito: () -> Unit
 ) {
-    Card(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onReproducir),
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MartiniBorder),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        color = Color.White,
+        border = BorderStroke(1.dp, BibBorder),
+        shadowElevation = 2.dp
     ) {
         Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(190.dp)
+                    .height(165.dp)
+                    .background(BibDarkGreen)
+            ) {
+                if (!receta.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = receta.thumbnailUrl,
+                        contentDescription = receta.titulo,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.PlayCircle,
+                        contentDescription = null,
+                        tint = BibGold,
+                        modifier = Modifier.size(46.dp).align(Alignment.Center)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = BibDarkGreen.copy(alpha = 0.85f),
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+                ) {
+                    Text(
+                        text = (receta.categoriaNombre ?: "Academia").uppercase(),
+                        color = BibGold,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onToggleFavorito,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(36.dp)
+                        .background(Color.White.copy(alpha = 0.92f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = if (esFavorito) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorito",
+                        tint = if (esFavorito) Color(0xFFD94848) else BibGreen,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                if (estaCompletada) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF2E7D32),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Completada", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = receta.titulo,
+                    color = BibText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!receta.descripcion.isNullOrBlank()) {
+                    Text(
+                        text = receta.descripcion,
+                        color = Color.Gray,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val duracionTexto = formatearDuracion(receta.duracionSeg)
+                    if (duracionTexto.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Schedule, null, tint = BibGreen, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(duracionTexto, fontSize = 12.sp, color = Color.Gray)
+                        }
+                    }
+                    if (!receta.nivel.isNullOrBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.School, null, tint = BibGreen, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(receta.nivel, fontSize = 12.sp, color = Color.Gray)
+                        }
+                    }
+                    if (!receta.rendimientoBase.isNullOrBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Restaurant, null, tint = BibGreen, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(receta.rendimientoBase, fontSize = 12.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun normalizarTexto(texto: String): String =
+    java.text.Normalizer.normalize(texto.trim().lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+
+@Composable
+private fun VideoLocalCard(
+    video: VideoMartini,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, BibBorder),
+        shadowElevation = 2.dp
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(165.dp)
+                    .background(BibDarkGreen)
             ) {
                 AsyncImage(
                     model = video.thumbnailUrl,
@@ -345,110 +410,53 @@ fun VideoCardPremium(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)),
-                                startY = 90f
-                            )
-                        )
-                )
-
                 Surface(
-                    modifier = Modifier
-                        .padding(12.dp)
-                        .align(Alignment.TopStart),
                     shape = RoundedCornerShape(8.dp),
-                    color = MartiniGold
+                    color = BibDarkGreen.copy(alpha = 0.85f),
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                 ) {
                     Text(
                         text = video.categoria.uppercase(),
-                        color = MartiniDarkGreen,
+                        color = BibGold,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .padding(12.dp)
-                        .align(Alignment.BottomEnd),
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color.Black.copy(alpha = 0.7f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Schedule,
-                            contentDescription = null,
-                            tint = MartiniGold,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = video.duracion,
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier
-                        .size(54.dp)
-                        .align(Alignment.Center)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Reproducir",
-                        tint = MartiniDarkGreen,
-                        modifier = Modifier
-                            .padding(11.dp)
-                            .fillMaxSize()
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = video.titulo,
-                        color = MartiniText,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = video.descripcion,
-                        color = Color.Gray,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(onClick = onFavoritoClick) {
-                    Icon(
-                        imageVector = if (guardado) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "Favorito",
-                        tint = if (guardado) Color(0xFFD94848) else Color.LightGray,
-                        modifier = Modifier.size(28.dp)
-                    )
+                Text(
+                    text = video.titulo,
+                    color = BibText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = video.descripcion,
+                    color = Color.Gray,
+                    fontSize = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Schedule, null, tint = BibGreen, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(video.duracion, fontSize = 12.sp, color = Color.Gray)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.School, null, tint = BibGreen, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(video.nivel, fontSize = 12.sp, color = Color.Gray)
+                    }
                 }
             }
         }

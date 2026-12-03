@@ -1,81 +1,90 @@
 # Master_Martini
 
-# Integrantes:
-<br>
-Camilo Covarrubias.
-<br>
-Nicolás Chauca.
-<br>
-Gabriel Yañez.
+## Integrantes
+* Camilo Covarrubias
+* Nicolás Chauca
+* Gabriel Yañez
 
 ---
 
-# Contexto caso
-Master Martini Chile SPA es una comercializadora de insumos para alimentos que busca
-fortalecer la relación con clientes y prospectos mediante contenidos de valor vinculados
-a sus productos. El desafío considera cursos, recetas y contenidos técnicos dirigidos a
-emprendedores y profesionales de panaderías, pastelerías, chocolaterías, casinos,
-restaurantes y otros negocios gastronómicos. Entre los contenidos mencionados se
-encuentran recetas simples, videos técnicos y cursos de especialidad en chocolatería,
-pastelería de vitrina, heladería, bollería, masas de hoja, galletas, empanadas y productos
-de horneo.
+## Contexto del Caso
+
+**Master Martini Chile SPA** comercializa insumos alimenticios y busca fortalecer el vínculo con sus clientes mediante formación y recursos técnicos asociados a su catálogo.
+
+Esta aplicación Android está pensada para emprendedores y profesionales del rubro gastronómico (panaderías, pastelerías, chocolaterías, restaurantes y casinos). Centraliza recetas detalladas, material de consulta, talleres especializados (chocolatería, pastelería de vitrina, heladería, panadería y bollería) y la descarga de certificados.
 
 ---
 
 ## Tecnologías y Arquitectura
-El proyecto está desarrollado en **Kotlin** utilizando **Jetpack Compose** para la interfaz de usuario, siguiendo el patrón de arquitectura **MVVM (Model-View-ViewModel)** para garantizar la mantenibilidad y organización del código.
 
-La estructura del proyecto se divide principalmente en:
-- **Screens y Composables:** Componentes de interfaz de usuario desacoplados y reutilizables.
+La solución fue construida en **Kotlin** con **Jetpack Compose** para las vistas, implementando el patrón **MVVM (Model-View-ViewModel)** para separar la lógica de negocio de la interfaz y facilitar las pruebas.
 
-- **ViewModel:** Gestión del estado de la UI y lógica de validación de negocio.
-
-- **Model / Repository:** Manejo de datos y conexión con la base de datos local.
-
-
----
-
-# Funcionalidades Implementadas
-
-### 1. Interfaz Visual y Usabilidad 
-- Distribución adaptativa de elementos gastronómicos.
-
-- Implementación de paleta de colores y logotipos corporativos autorizados de Master Martini.
-
-- Tipografías y contrastes optimizados para usuarios mayores de 50 años o con dificultades visuales.
-
-
-### 2. Formularios Validados y Desacoplados
-- **Formulario de Registro/Perfil de Cliente:** Captura de datos ficticios (Nombre, Correo, Teléfono, Dirección, RUT de empresa y Encuesta de intereses).
-
-- **Validación en tiempo real:** Lógica de validación centralizada en el ViewModel (desacoplada de la UI) con íconos de advertencia y mensajes informativos claros por cada campo.
-
-
-### 3. Persistencia de Datos Local
-- Integración de **Room (SQLite)** para el almacenamiento local de perfiles de usuario, cursos inscritos y recetas favoritas de forma persistente.
-
-
-### 4. Animaciones y Transiciones
-- Transiciones fluidas entre pantallas de navegación.
-
-- Animaciones funcionales de retroalimentación (loaders de carga multimedia, efectos visuales al presionar botones).
-
+### Organización del Código (`com.example.master_martini`)
+* **`ui/screens` y `ui/theme`:** Vistas desacopladas (`HomeScreen`, `BibliotecaScreen`, `RecetaDetalleScreen`, `CertificadosScreen`, `AdminScreen`, entre otras) junto con los estilos y colores corporativos.
+* **`viewmodel`:** Manejo reactivo de estados y validaciones (`AcademiaViewModel`, `RegistroViewModel`).
+* **`data` y `model`:** Almacenamiento local con **Room (SQLite)** (`AppDatabase`, `UsuarioDao`, `FavoritoDao`).
+* **`network`:** Comunicación con servicios REST vía **Retrofit**, control de sesión (`SessionManager`) e interceptores para autorización y renovación automática de credenciales (`AuthInterceptor`, `TokenAuthenticator`).
+* **`test` y `androidTest`:** Batería de pruebas unitarias y de instrumentación sobre ViewModels y llamadas a red (`AcademiaViewModelApiTest`, `RegistroViewModelTest`, entre otras).
 
 ---
 
-## Instalacion y Ejecución
-Para ejecutar este proyecto de manera local en Android Studio:
+## Funcionalidades Implementadas
 
-### clonar:
-  1. Clona este repositorio: `git clone https://github.com/kibo64/Master_Martini.git`
-  2. Abre el proyecto en **Android Studio**.
-  3. Espera a que Gradle sincronice todas las dependencias.
-  4. Ejecuta la aplicación en un emulador (API 24+) o dispositivo físico. 
-  - *(Nota: Si experimentas problemas de compilación, realiza un `Clean Project` seguido de `Rebuild Project`).*
+### 1. Interfaz Visual, Accesibilidad y Usabilidad
+* **Identidad de Marca:** Uso de la paleta cromática, tipografías y logotipos oficiales de Master Martini.
+* **Accesibilidad:** Tamaños de fuente y contrastes ajustados para facilitar la lectura a personas mayores de 50 años o con baja visión.
+* **Navegación Fluida:** Transiciones animadas entre secciones (`SplashScreen`, `Home`, `Biblioteca`, `Favoritos`, `Certificados`, `Perfil`, `Admin`) con indicadores visuales de carga y respuesta táctil.
 
-### zip:
-  1. Descomprima el archivo `.zip` entregado.
-  2. Abra el directorio raíz del proyecto en **Android Studio**.
-  3. Permita que Gradle sincronice las dependencias (Jetpack Compose, Room, Navigation).
-  4. Ejecute la aplicación preferentemente en un emulador con **API 24 o superior** o en un dispositivo físico.
-  - *(Nota de contingencia: Si el proyecto presenta problemas de ejecución inicial en su entorno, se recomienda realizar un `Build > Clean Project` y luego `Rebuild Project`. Toda la arquitectura de datos está disponible para revisión directa en el código fuente).*
+### 2. Gestión de Usuarios y Autenticación
+* **Acceso y Registro (`LoginScreen`, `RegistroScreen`):** Formulario para datos de contacto y empresa (nombre, correo, teléfono, dirección, RUT comercial e intereses).
+* **Validación en Tiempo Real:** Reglas centralizadas en los `ViewModel`, entregando alertas e íconos descriptivos ante errores en cada campo.
+* **Seguridad de Sesión:** Autenticación basada en tokens JWT con refresco transparente mediante `TokenAuthenticator`.
+
+### 3. Catálogo Gastronómico y Certificación
+* **Exploración y Detalle (`HomeScreen`, `BibliotecaScreen`, `RecetaDetalleScreen`):** Filtrado de talleres y recetas por especialidad (Chocolatería, Pastelería, Panadería, Gelatería) con ingredientes, preparación y fichas técnicas.
+* **Emisión de Certificados (`CertificadosScreen`, `CertificadoPdfGenerator`):** Consulta de cursos aprobados y generación directa de diplomas en formato **PDF**.
+* **Panel de Administración (`AdminScreen`, `CrearRecetaScreen`, `CrearTallerScreen`):** Módulo dedicado para que perfiles administradores publiquen nuevas recetas, creen talleres y gestionen usuarios desde el dispositivo.
+
+### 4. Persistencia Local y Sincronización Remota
+* **Caché y Favoritos:** Uso de **Room** para conservar datos del perfil y recetas guardadas en `FavoritosScreen`.
+* **Integración Backend:** Consumo de endpoints externos (`AcademiaApi`, `AuthApi`) mediante Retrofit y modelos DTO.
+
+---
+
+## Requisitos Previos y Configuración
+
+* **Entorno:** Android Studio (versión actualizada con soporte para Kotlin y Jetpack Compose) y JDK 17 o superior.
+* **Red:** Se requiere conexión a internet para autenticar usuarios y descargar el catálogo desde el servidor. La dirección base del servicio se define en `app/src/main/java/com/example/master_martini/network/RetrofitClient.kt`.
+
+---
+
+## Instalación y Ejecución
+
+### Opción 1: Clonar el repositorio
+1. Descarga el proyecto mediante Git:
+   ```bash
+   git clone https://github.com
+   ```
+2. Abre la carpeta raíz en **Android Studio**.
+3. Espera a que **Gradle** resuelva y sincronice las dependencias.
+4. Inicia la aplicación en un emulador (**API 24 / Android 7.0 o superior**) o en un teléfono conectado.
+
+### Opción 2: Desde archivo comprimido (.zip)
+1. Extrae el contenido del archivo `.zip`.
+2. Abre el directorio `Master_Martini-main` desde **Android Studio**.
+3. Aguarda la sincronización completa de Gradle.
+4. Ejecuta el proyecto en un emulador (**API 24+**) o dispositivo físico.
+
+### Opción 3: Instalación directa (APK)
+Si deseas evaluar la aplicación compilada sin abrir el entorno de desarrollo:
+1. Localiza el instalador en `app/release/master-martini.apk`.
+2. Cópialo a tu dispositivo Android (o arrástralo hacia la ventana de un emulador activo).
+3. Autoriza la instalación desde fuentes externas si el sistema lo solicita e instala la app.
+
+> **Nota de contingencia:** Ante cualquier fallo de compilación inicial en Android Studio, ejecuta **Build > Clean Project** y luego **Build > Rebuild Project**.
+
+---
+
+## Pruebas (Testing)
+
+El repositorio contiene pruebas unitarias en `app/src/test/java/com/example/master_martini/viewmodel/` para comprobar validaciones de registro y respuestas de red. Para correrlas en Android Studio, haz clic derecho sobre la carpeta `test` y elige **Run 'Tests in ...'**.

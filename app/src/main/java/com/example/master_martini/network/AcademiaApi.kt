@@ -70,4 +70,20 @@ interface AcademiaApi {
     // Productos
     @GET("api/productos")
     suspend fun listarProductos(): Response<ApiResponse<List<ProductoMartiniResponse>>>
+
+    @GET("api/s3/presigned-url")
+    suspend fun obtenerUrlSubida(
+        @Query("fileName") fileName: String,
+        @Query("contentType") contentType: String = "video/mp4"
+    ): Response<ApiResponse<PresignedUploadResponse>>
+
+    @GET("api/s3/view-url")
+    suspend fun obtenerUrlLectura(
+        @Query("fileName") fileName: String
+    ): Response<ApiResponse<PresignedViewResponse>>
+
+    @POST("api/recetas")
+    suspend fun crearReceta(
+        @Body request: CrearRecetaRequest
+    ): Response<ApiResponse<RecetaResponse>>
 }

@@ -79,8 +79,6 @@ fun BibliotecaScreen(
         categoriasActivas.find { it.id == categoriaSeleccionadaId }?.nombre
     }
 
-    val usarRespaldoLocal = !state.cargandoRecetas && state.recetas.isEmpty()
-
     val videosLocalesFiltrados = remember(busqueda, nombreCatSeleccionada) {
         val q = busqueda.trim().lowercase()
         videosMartini.filter { v ->
@@ -175,34 +173,11 @@ fun BibliotecaScreen(
             }
         }
 
-        if (state.cargandoRecetas && state.recetas.isEmpty()) {
+        if (state.cargandoRecetas && state.recetas.isEmpty() && videosLocalesFiltrados.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = BibGreen)
             }
-        } else if (usarRespaldoLocal) {
-            if (videosLocalesFiltrados.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(28.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("No se encontraron talleres en esta categoría.", color = Color.Gray, fontSize = 13.sp)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(videosLocalesFiltrados, key = { it.url }) { video ->
-                        val indexOriginal = videosMartini.indexOf(video)
-                        VideoLocalCard(
-                            video = video,
-                            onClick = { onRecetaClick(-(indexOriginal + 1L)) }
-                        )
-                    }
-                }
-            }
-        } else if (recetasFiltradas.isEmpty()) {
+        } else if (recetasFiltradas.isEmpty() && videosLocalesFiltrados.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(28.dp),
                 contentAlignment = Alignment.Center
@@ -219,7 +194,7 @@ fun BibliotecaScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(recetasFiltradas, key = { it.id }) { receta ->
+                items(recetasFiltradas, key = { "api_${it.id}" }) { receta ->
                     RecetaCatalogoCard(
                         receta = receta,
                         esFavorito = receta.id in state.favoritosIds,
@@ -229,6 +204,13 @@ fun BibliotecaScreen(
                             if (!sesionActiva) onNecesitaSesion()
                             else academiaViewModel.toggleFavorito(receta.id)
                         }
+                    )
+                }
+                items(videosLocalesFiltrados, key = { "local_${it.url}" }) { video ->
+                    val indexOriginal = videosMartini.indexOf(video)
+                    VideoLocalCard(
+                        video = video,
+                        onClick = { onRecetaClick(-(indexOriginal + 1L)) }
                     )
                 }
             }

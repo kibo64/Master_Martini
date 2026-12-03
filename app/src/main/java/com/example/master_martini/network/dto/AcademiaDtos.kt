@@ -122,3 +122,41 @@ data class ProductoMartiniResponse(
     val fichaTecnicaUrl: String?,
     val activo: Boolean?
 )
+
+data class PresignedUploadResponse(
+    val fileName: String,
+    val uploadUrl: String
+)
+
+data class PresignedViewResponse(
+    val fileName: String,
+    val viewUrl: String
+)
+
+data class CrearIngredienteRequest(
+    val nombreIngrediente: String,
+    val cantidadBase: Double,
+    val unidad: String,
+    val productoLineaMarca: String? = null,
+    val productoSku: String? = null,
+    val orden: Int
+)
+
+data class CrearPasoRequest(
+    val numeroPaso: Int,
+    val instruccion: String,
+    val tiempoEstimadoMin: Int? = null
+)
+
+data class CrearRecetaRequest(
+    val titulo: String,
+    val descripcion: String?,
+    val categoriaId: Long,
+    val nivel: String,
+    val duracionSeg: Int?,
+    val rendimientoBase: String?,
+    val videoUrl: String?,
+    val thumbnailUrl: String? = null,
+    val ingredientes: List<CrearIngredienteRequest>,
+    val pasos: List<CrearPasoRequest>
+)

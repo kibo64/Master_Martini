@@ -46,6 +46,7 @@ import com.example.master_martini.network.RetrofitClient
 import com.example.master_martini.ui.screens.AdminScreen
 import com.example.master_martini.ui.screens.BibliotecaScreen
 import com.example.master_martini.ui.screens.CertificadosScreen
+import com.example.master_martini.ui.screens.CrearRecetaScreen
 import com.example.master_martini.ui.screens.FavoritosScreen
 import com.example.master_martini.ui.screens.HomeScreen
 import com.example.master_martini.ui.screens.LoginScreen
@@ -57,6 +58,9 @@ import com.example.master_martini.ui.screens.SplashScreen
 import com.example.master_martini.ui.theme.Master_MartiniTheme
 import com.example.master_martini.viewmodel.AcademiaViewModel
 import com.example.master_martini.viewmodel.RegistroViewModel
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.ExtendedFloatingActionButton
+
 
 class MainActivity : ComponentActivity() {
     private val registroViewModel: RegistroViewModel by viewModels()
@@ -116,6 +120,7 @@ class MainActivity : ComponentActivity() {
                         rutaActual == "favoritos" ||
                         rutaActual == "certificados" ||
                         rutaActual == "admin" ||
+                        rutaActual == "crear_receta" ||
                         rutaActual?.startsWith("receta") == true
 
                 if (!view.isInEditMode) {
@@ -130,13 +135,30 @@ class MainActivity : ComponentActivity() {
                 if (mostrarSplash) {
                     SplashScreen(onTimeout = { mostrarSplash = false })
                 } else {
+                    val esChef = uiState.sesionActiva && uiState.rol.trim().uppercase().let {
+                        it == "CHEF" || it == "ROLE_CHEF"
+                    }
+
                     Scaffold(
                         containerColor = Color(0xFFFAF7F0),
+                        floatingActionButton = {
+                            if (esChef && (rutaActual == "home" || rutaActual?.startsWith("biblioteca") == true)) {
+                                ExtendedFloatingActionButton(
+                                    onClick = { navController.navigate("crear_receta") },
+                                    containerColor = Color(0xFF18372B),
+                                    contentColor = Color.White,
+                                    icon = { Icon(Icons.Rounded.Add, contentDescription = "Crear taller") },
+                                    text = { Text("Crear taller") }
+                                )
+                            }
+                        },
                         bottomBar = {
+                            // ... tu bottomBar queda igual
                             if (rutaActual != "registro" &&
                                 rutaActual != "login" &&
                                 rutaActual != "certificados" &&
-                                rutaActual != "admin"
+                                rutaActual != "admin" &&
+                                rutaActual != "crear_receta"
                             ) {
                                 NavigationBar(
                                     containerColor = Color.White,
@@ -271,18 +293,36 @@ class MainActivity : ComponentActivity() {
                                     onIrARegistroClick = { navController.navigate("registro") },
                                     onIrALoginClick = { navController.navigate("login") },
                                     onIrACertificadosClick = { navController.navigate("certificados") },
-                                    onIrAAdminClick = { navController.navigate("admin") }
+                                    onIrAAdminClick = { navController.navigate("admin") },
+                                    onIrACrearRecetaClick = { navController.navigate("crear_receta") }
                                 )
                             }
 
                             composable("admin") {
-                                val esAdmin = uiState.rol.trim().uppercase().let { it == "ADMIN" || it == "ADMINISTRADOR" } ||
-                                        uiState.correo.trim().lowercase().startsWith("admin@")
+                                val esAdmin = uiState.rol.trim().uppercase().let {
+                                    it == "ADMIN" || it == "ADMINISTRADOR" || it == "ROLE_ADMIN"
+                                } || uiState.correo.trim().lowercase().startsWith("admin@")
                                 AdminScreen(
                                     esAdmin = esAdmin,
                                     nombreAdmin = uiState.nombre,
                                     onVolverClick = { navController.popBackStack() }
                                 )
+                            }
+
+                            composable("crear_receta") {
+                                if (esChef) {
+                                    CrearRecetaScreen(
+                                        academiaViewModel = academiaViewModel,
+                                        onVolverClick = { navController.popBackStack() },
+                                        onRecetaCreada = { nuevaRecetaId ->
+                                            navController.navigate("receta/$nuevaRecetaId") {
+                                                popUpTo("crear_receta") { inclusive = true }
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    LaunchedEffect(Unit) { navController.popBackStack() }
+                                }
                             }
 
                             composable("certificados") {

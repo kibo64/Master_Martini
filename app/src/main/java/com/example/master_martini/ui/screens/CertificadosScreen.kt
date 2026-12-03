@@ -63,6 +63,7 @@ fun CertificadosScreen(
 
     LaunchedEffect(Unit) {
         ProgresoLocalMartini.cargar(context)
+        academiaViewModel.cargarRecetas(null)
     }
 
     var tabIndex by remember { mutableIntStateOf(0) }
@@ -84,30 +85,42 @@ fun CertificadosScreen(
         completadasLocales,
         certificadosLocales
     ) {
-        if (state.recetas.isNotEmpty()) {
-            val completadasIds = state.progresos.filter { it.completada }.map { it.recetaId }.toSet()
-            val emitidosIds = state.certificados.map { it.categoriaId }.toSet()
+        val completadasIds = state.progresos.filter { it.completada }.map { it.recetaId }.toSet()
+        val emitidosIds = state.certificados.map { it.categoriaId }.toSet()
+        val emitidosLocales = certificadosLocales.map { it.categoriaNombre.lowercase() }.toSet()
+
+        if (state.categorias.isNotEmpty()) {
             state.categorias
                 .filter { it.activa != false }
                 .sortedBy { it.orden ?: Int.MAX_VALUE }
                 .map { cat ->
-                    val recetasCat = state.recetas.filter { it.categoriaId == cat.id }
+                    val recetasBackend = state.recetas
+                        .filter { it.categoriaId == cat.id }
+                        .map { r -> r.titulo to (r.id in completadasIds) }
+
+                    val recetasLocales = videosMartini.mapIndexedNotNull { index, video ->
+                        val catVideo = java.text.Normalizer.normalize(video.categoria.trim().lowercase(), java.text.Normalizer.Form.NFD)
+                            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                        val catActual = java.text.Normalizer.normalize(cat.nombre.trim().lowercase(), java.text.Normalizer.Form.NFD)
+                            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                        if (catVideo == catActual) {
+                            val idLocal = -(index + 1L)
+                            video.titulo to (idLocal in completadasLocales)
+                        } else null
+                    }
+
                     EspecialidadProgresoUi(
-                        key = "api_${cat.id}",
+                        key = "cat_${cat.id}",
                         categoriaBackendId = cat.id,
                         nombre = cat.nombre,
-                        talleres = recetasCat.map { r -> r.titulo to (r.id in completadasIds) },
-                        yaEmitido = cat.id in emitidosIds
+                        talleres = recetasBackend + recetasLocales,
+                        yaEmitido = (cat.id in emitidosIds) || (cat.nombre.lowercase() in emitidosLocales)
                     )
                 }
         } else {
-            val grupos = videosMartini.mapIndexed { index, video ->
+            videosMartini.mapIndexed { index, video ->
                 Triple(-(index + 1L), video.categoria, video.titulo)
-            }.groupBy { it.second }
-
-            val emitidosLocales = certificadosLocales.map { it.categoriaNombre.lowercase() }.toSet()
-
-            grupos.entries.map { (categoriaNombre, items) ->
+            }.groupBy { it.second }.map { (categoriaNombre, items) ->
                 EspecialidadProgresoUi(
                     key = "local_$categoriaNombre",
                     categoriaBackendId = null,

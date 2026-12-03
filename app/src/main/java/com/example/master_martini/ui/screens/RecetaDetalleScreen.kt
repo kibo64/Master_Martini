@@ -125,7 +125,12 @@ fun RecetaDetalleScreen(
             ?: state.recetas.find { it.id == recetaId }
     } else null
 
-    val recetaUi: RecetaDetalleUi? = remember(recetaBackend, videoLocal, escalaSeleccionada) {
+    val recetaUi: RecetaDetalleUi? = remember(
+        recetaBackend,
+        videoLocal,
+        escalaSeleccionada,
+        state.videoUrlResuelta
+    ) {
         when {
             videoLocal != null -> RecetaDetalleUi(
                 id = recetaId,
@@ -154,7 +159,7 @@ fun RecetaDetalleScreen(
                 id = recetaBackend.id,
                 titulo = recetaBackend.titulo,
                 descripcion = recetaBackend.descripcion,
-                videoUrl = recetaBackend.videoUrl,
+                videoUrl = state.videoUrlResuelta,
                 thumbnailUrl = recetaBackend.thumbnailUrl,
                 duracionTexto = formatearDuracion(recetaBackend.duracionSeg),
                 rendimientoBase = recetaBackend.rendimientoBase,
@@ -339,6 +344,10 @@ fun RecetaDetalleScreen(
             } else if (pantallaCompleta) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Reproduciendo en pantalla completa...", color = Color.White, fontSize = 13.sp)
+                }
+            } else if (state.cargandoVideoUrl) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = MartiniGold)
                 }
             } else {
                 if (!recetaUi.thumbnailUrl.isNullOrBlank()) {

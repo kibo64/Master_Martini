@@ -63,7 +63,8 @@ fun PerfilScreen(
     onIrARegistroClick: () -> Unit = {},
     onIrALoginClick: () -> Unit = {},
     onIrACertificadosClick: () -> Unit = {},
-    onIrAAdminClick: () -> Unit = {}
+    onIrAAdminClick: () -> Unit = {},
+    onIrACrearRecetaClick: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val academiaState by academiaViewModel.uiState.collectAsState()
@@ -76,7 +77,8 @@ fun PerfilScreen(
 
     val esAdmin = remember(uiState.rol, uiState.correo) {
         val r = uiState.rol.trim().uppercase()
-        r == "ADMIN" || r == "ADMINISTRADOR" || uiState.correo.trim().lowercase().startsWith("admin@")
+        r == "ADMIN" || r == "ADMINISTRADOR" || r == "ROLE_ADMIN" ||
+                uiState.correo.trim().lowercase().startsWith("admin@")
     }
     val pendientesAdmin = remember(cotizacionesGlobales) {
         cotizacionesGlobales.count { it.estado.equals("PENDIENTE", ignoreCase = true) }
@@ -85,6 +87,7 @@ fun PerfilScreen(
     LaunchedEffect(Unit) {
         ProgresoLocalMartini.cargar(context)
         ProgresoLocalMartini.cargarCotizacionesGlobales(context)
+        academiaViewModel.cargarRecetas(null)
     }
 
     val titulosCompletadas = remember(academiaState.progresos, completadasLocales) {
@@ -102,7 +105,7 @@ fun PerfilScreen(
 
     val totalCompletadas = titulosCompletadas.size
     val totalCatalogo = remember(academiaState.recetas, totalCompletadas) {
-        val base = if (academiaState.recetas.isNotEmpty()) academiaState.recetas.size else videosMartini.size
+        val base = academiaState.recetas.size + videosMartini.size
         base.coerceAtLeast(totalCompletadas.coerceAtLeast(1))
     }
 
@@ -305,50 +308,95 @@ fun PerfilScreen(
             }
 
             if (esAdmin) {
-                Surface(
-                    color = PerfilDarkGreen,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.5.dp, PerfilGold),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { onIrAAdminClick() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(
+                        color = PerfilDarkGreen,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.5.dp, PerfilGold),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onIrAAdminClick() }
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = PerfilGold.copy(alpha = 0.22f),
-                            modifier = Modifier.size(46.dp)
+                        Row(
+                            modifier = Modifier.padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = PerfilGold)
+                            Surface(
+                                shape = CircleShape,
+                                color = PerfilGold.copy(alpha = 0.22f),
+                                modifier = Modifier.size(46.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = PerfilGold)
+                                }
                             }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "PANEL DE ADMINISTRACIÓN",
+                                    color = PerfilGold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.sp
+                                )
+                                Text(
+                                    text = if (pendientesAdmin > 0) {
+                                        "Gestionar cotizaciones ($pendientesAdmin pendientes)"
+                                    } else {
+                                        "Gestionar cotizaciones (${cotizacionesGlobales.size})"
+                                    },
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PerfilGold)
                         }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "PANEL DE ADMINISTRACIÓN",
-                                color = PerfilGold,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                text = if (pendientesAdmin > 0) {
-                                    "Gestionar cotizaciones ($pendientesAdmin pendientes)"
-                                } else {
-                                    "Gestionar cotizaciones (${cotizacionesGlobales.size})"
-                                },
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                    }
+
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.5.dp, PerfilGreen),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onIrACrearRecetaClick() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = PerfilGreen.copy(alpha = 0.12f),
+                                modifier = Modifier.size(46.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.AddCircle, contentDescription = null, tint = PerfilGreen)
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "CATÁLOGO DE ACADEMIA",
+                                    color = PerfilGreen,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.sp
+                                )
+                                Text(
+                                    text = "Crear nueva receta y subir video",
+                                    color = PerfilDarkGreen,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PerfilGreen)
                         }
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PerfilGold)
                     }
                 }
             }

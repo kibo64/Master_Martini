@@ -76,6 +76,7 @@ fun HomeScreen(
 
     LaunchedEffect(Unit) {
         ProgresoLocalMartini.cargar(context)
+        academiaViewModel.cargarRecetas(null)
     }
 
     val categoriasActivas = remember(state.categorias) {
@@ -322,6 +323,39 @@ fun HomeScreen(
             }
         }
 
+        if (state.recetas.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Talleres recientes",
+                        color = HomeDarkGreen,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Ir a biblioteca",
+                        color = HomeGreen,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { onBibliotecaClick(-1L) }
+                    )
+                }
+            }
+
+            items(state.recetas.take(5), key = { "api_${it.id}" }) { receta ->
+                RecetaMiniRow(
+                    receta = receta,
+                    onClick = { onRecetaClick(receta.id) },
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+            }
+        }
 
         item {
             Row(
@@ -332,37 +366,29 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (state.recetas.isNotEmpty()) "Talleres recientes" else "Empieza a practicar",
+                    text = "Empieza a practicar",
                     color = HomeDarkGreen,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = "Ir a biblioteca",
-                    color = HomeGreen,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { onBibliotecaClick(-1L) }
-                )
+                if (state.recetas.isEmpty()) {
+                    Text(
+                        text = "Ir a biblioteca",
+                        color = HomeGreen,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { onBibliotecaClick(-1L) }
+                    )
+                }
             }
         }
 
-        if (state.recetas.isNotEmpty()) {
-            items(state.recetas.take(5), key = { it.id }) { receta ->
-                RecetaMiniRow(
-                    receta = receta,
-                    onClick = { onRecetaClick(receta.id) },
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-            }
-        } else {
-            items(talleresSugeridos, key = { it.especialidad }) { sugerido ->
-                TallerSugeridoRow(
-                    item = sugerido,
-                    onClick = { onBibliotecaClick(sugerido.categoriaId) },
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-            }
+        items(talleresSugeridos, key = { it.especialidad }) { sugerido ->
+            TallerSugeridoRow(
+                item = sugerido,
+                onClick = { onBibliotecaClick(sugerido.categoriaId) },
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
         }
 
 
